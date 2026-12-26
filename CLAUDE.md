@@ -8,7 +8,7 @@
   - `cargo clippy --workspace --all-targets --locked`（既存の警告はまだ残っている。新しい警告は増やさない）
   - `cargo test --workspace --locked`
   - ビューアを触ったら `cargo check -p plateau-crowd-viewer --target wasm32-unknown-unknown --locked`（Web 版）
-- 上が通ったら、自分が作った PR は CI を待たずに squash マージしてよい。
+- 上が通り、PR の CI が緑になってからマージする。マージは持ち主の指示があるときだけ行う。
 - 他の人の PR はマージしない。
 - マージ方式は squash のみ。
 - main への push で `.github/workflows/pages.yml` が Web デモ（GitHub Pages）を公開し直す。Web 版が壊れる変更は main に入れない。
