@@ -87,16 +87,20 @@ pub struct StressArgs {
     pub lite: bool,
 }
 
-/// 負荷テストモードのアプリを動かす（Web 版は戻らない）
-pub fn run(args: StressArgs) {
-    let n = args
-        .agents
-        .unwrap_or(if args.mobile {
+/// 動かす人数: 指定が無ければ PC / スマホの既定、指定があっても 1〜状態テクスチャの画素数に収める
+fn agent_count(agents: Option<usize>, mobile: bool) -> usize {
+    agents
+        .unwrap_or(if mobile {
             DEFAULT_AGENTS_MOBILE
         } else {
             DEFAULT_AGENTS
         })
-        .clamp(1, MAX_AGENTS);
+        .clamp(1, MAX_AGENTS)
+}
+
+/// 負荷テストモードのアプリを動かす（Web 版は戻らない）
+pub fn run(args: StressArgs) {
+    let n = agent_count(args.agents, args.mobile);
     let city = SynthCity::generate(args.seed);
     info!(
         "合成の街: {:.0}m 四方, 街区 {}x{}, 歩ける面積 {:.0} m², {} 人（{:.2} 人/m²）",
@@ -605,20 +609,24 @@ fn lod_ranges(
     let half = sim.size * 0.5;
     let (cx, cy) = (tf.translation.x + half, -tf.translation.z + half);
     let height = tf.translation.y.max(0.0);
-    let range = |px: f32, cap: i32| -> i32 {
-        let d = 1.7 * px_per_m / px;
-        if d <= height {
-            return -1;
-        }
-        let r = (d * d - height * height).sqrt();
-        ((r / CELL).ceil() as i32).min(cap)
-    };
+    let range = |px: f32, cap: i32| lod_half(px_per_m, height, px, cap);
     sim.cam_cell = (
         ((cx / CELL).floor() as i32).clamp(0, GRID as i32 - 1),
         ((cy / CELL).floor() as i32).clamp(0, GRID as i32 - 1),
     );
     sim.near_half = range(FAR_PERSON_PX, MAX_NEAR_HALF);
     sim.mid_half = range(TINY_PERSON_PX, MAX_MID_HALF).max(sim.near_half);
+}
+
+/// 身長 1.7m の人が画面上で `px` [px] 以上に見える範囲を、カメラ真下からのマス数（正方形の一辺の半分）で返す。
+/// `px_per_m` は距離 1m で 1m が何 px になるか、`height` はカメラの高さ [m]。範囲が無ければ -1、最大 `cap`。
+fn lod_half(px_per_m: f32, height: f32, px: f32, cap: i32) -> i32 {
+    let d = 1.7 * px_per_m / px;
+    if d <= height {
+        return -1;
+    }
+    let r = (d * d - height * height).sqrt();
+    ((r / CELL).ceil() as i32).min(cap)
 }
 
 fn keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<StressSim>) {
@@ -1692,5 +1700,56 @@ impl<P: PhaseItem> RenderCommand<P> for DrawPeopleFromTexture {
             }
         }
         RenderCommandResult::Success
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_count_defaults_and_limits() {
+        assert_eq!(agent_count(None, false), DEFAULT_AGENTS);
+        assert_eq!(agent_count(None, true), DEFAULT_AGENTS_MOBILE);
+        assert_eq!(agent_count(Some(5000), true), 5000);
+        assert_eq!(agent_count(Some(0), false), 1);
+        assert_eq!(agent_count(Some(usize::MAX), false), MAX_AGENTS);
+        assert_eq!(MAX_AGENTS, 1_048_576);
+    }
+
+    #[test]
+    fn lod_half_shrinks_with_height_and_respects_cap() {
+        // 縦 800px・視野 45° の画面（lod_ranges と同じ式）
+        let px_per_m = 800.0 / (2.0 * (std::f32::consts::FRAC_PI_4 * 0.5).tan());
+        let d = 1.7 * px_per_m / FAR_PERSON_PX;
+        // 地面すれすれなら、見える距離 d をマスに直した数
+        assert_eq!(
+            lod_half(px_per_m, 0.0, FAR_PERSON_PX, 1000),
+            (d / CELL).ceil() as i32
+        );
+        // 高いほど狭く、見える距離より高ければ無し
+        let low = lod_half(px_per_m, 10.0, FAR_PERSON_PX, 1000);
+        let high = lod_half(px_per_m, 0.9 * d, FAR_PERSON_PX, 1000);
+        assert!(high < low, "{high} < {low}");
+        assert_eq!(lod_half(px_per_m, d + 1.0, FAR_PERSON_PX, 1000), -1);
+        // 小さく見える人の範囲の方が広く、上限で止まる
+        assert!(lod_half(px_per_m, 10.0, TINY_PERSON_PX, 1000) > low);
+        assert_eq!(lod_half(px_per_m, 0.0, TINY_PERSON_PX, 10), 10);
+    }
+
+    #[test]
+    fn counts_are_shown_in_man_units() {
+        assert_eq!(fmt_count(1_000_000), "100 万");
+        assert_eq!(fmt_count(100_000), "10 万");
+        assert_eq!(fmt_count(15_000), "15000");
+        assert_eq!(fmt_count(5_000), "5000");
+    }
+
+    #[test]
+    fn f32_bytes_keeps_layout() {
+        let b = f32_bytes(&[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]);
+        assert_eq!(b.len(), 32);
+        assert_eq!(&b[4..8], &2.0f32.to_ne_bytes());
+        assert_eq!(&b[28..32], &8.0f32.to_ne_bytes());
     }
 }

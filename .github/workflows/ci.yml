@@ -9,15 +9,28 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - name: Install bevy system dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
+      # 既存の警告が残っているので、いまは警告を表示するだけ（-D warnings は警告を直してから）
+      - run: cargo clippy --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
 
   web:
     runs-on: ubuntu-latest
@@ -28,4 +41,4 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Check web build
-        run: cargo check -p plateau-crowd-viewer --target wasm32-unknown-unknown
+        run: cargo check -p plateau-crowd-viewer --target wasm32-unknown-unknown --locked

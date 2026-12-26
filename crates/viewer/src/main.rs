@@ -1584,3 +1584,30 @@ fn record_frames(
         exit.write(AppExit::Success);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_pair_reads_lat_lon() {
+        assert_eq!(parse_pair("35.67165,139.765").unwrap(), (35.67165, 139.765));
+        assert_eq!(
+            parse_pair(" 35.6583333333 , 139.7 ").unwrap(),
+            (35.6583333333, 139.7)
+        );
+        assert!(parse_pair("35.67165").is_err());
+        assert!(parse_pair("35.6,139.7,220").is_err());
+        assert!(parse_pair("銀座,139.7").is_err());
+    }
+
+    #[test]
+    fn defer_runs_once_on_drop() {
+        let n = std::cell::Cell::new(0);
+        {
+            let _d = Defer(Some(|| n.set(n.get() + 1)));
+            assert_eq!(n.get(), 0);
+        }
+        assert_eq!(n.get(), 1);
+    }
+}
