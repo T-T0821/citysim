@@ -473,7 +473,10 @@ impl Traffic {
             let mut v_lead = v.v;
             if let Some(list) = by_lane.get(&v.lane) {
                 let k = list.iter().position(|&j| j == i).unwrap();
-                if let Some(&j) = list[k + 1..].iter().find(|&&j| same_track(&self.vehicles[j])) {
+                if let Some(&j) = list[k + 1..]
+                    .iter()
+                    .find(|&&j| same_track(&self.vehicles[j]))
+                {
                     let u = &self.vehicles[j];
                     gap = u.s - v.s - 0.5 * (u.length + v.length);
                     v_lead = u.v;
@@ -966,7 +969,11 @@ mod tests {
                 .vehicles
                 .iter()
                 .any(|v| v.active && v.kind == VehicleKind::Bus && v.dwell > 0.0 && v.v < 0.1);
-            for v in t.vehicles.iter().filter(|v| v.active && v.kind.is_bicycle()) {
+            for v in t
+                .vehicles
+                .iter()
+                .filter(|v| v.active && v.kind.is_bicycle())
+            {
                 bike_speed.0 += v.v;
                 bike_speed.1 += 1;
             }
