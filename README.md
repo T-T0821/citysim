@@ -127,7 +127,7 @@ cargo run --release -p plateau-crowd-viewer -- --obj data/shibuya --obj-origin 3
 ## Web デモ（ブラウザ版）
 
 https://t-t0821.github.io/citysim/ でビューアをそのままブラウザで動かせます（WebGL2, PC のブラウザ向け）。
-銀座 4 丁目交差点の CityGML（`testdata/ginza`）、シナリオ例 `scenarios/ginza-evening.toml`、日本語フォント（Noto Sans JP のサブセット, SIL OFL 1.1）を wasm に同梱しています。
+銀座 4 丁目交差点の CityGML（`testdata/ginza`）、シナリオ例 `scenarios/ginza-evening.toml`、日本語フォント（Noto Sans JP のサブセット, SIL OFL 1.1。作り方は [docs/web-font.md](docs/web-font.md)）を wasm に同梱しています。
 main に push すると `.github/workflows/pages.yml` がビルドして GitHub Pages に公開します。
 
 URL のクエリで初期設定を変えられます（設定パネルでも変更可）。
