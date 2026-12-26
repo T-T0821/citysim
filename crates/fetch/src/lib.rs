@@ -63,6 +63,8 @@ fn agent() -> ureq::Agent {
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(120))
         .try_proxy_from_env(true)
+        // http:// への接続（リダイレクト先も）を断る
+        .https_only(true)
         .user_agent(concat!("plateau-crowd/", env!("CARGO_PKG_VERSION")))
         .build()
 }
@@ -219,25 +221,39 @@ fn collect_strings(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// URL `.../<dataset>/udx/<kind>/<mesh>_<kind>_6697_op.gml` を読む。
+/// 保存先のパスの 1 要素に使ってよい名前か（`..` や絶対パス、区切り文字・ドライブ名を含むものは断る）。
+fn is_safe_component(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+/// URL `https://.../<dataset>/udx/<kind>/<mesh>_<kind>_6697_op.gml` を読む。
+/// https 以外の URL と、保存先のディレクトリから抜け出せる名前（`..` など）を含む URL は断る。
 fn remote_file(url: &str) -> Option<RemoteFile> {
-    if !url.starts_with("http") {
+    let rest = url.strip_prefix("https://")?;
+    // クエリ・フラグメント付きは扱わない（`.gml` で終わるものだけ集めているので通常は来ない）
+    if rest.contains(['?', '#', '\\']) {
         return None;
     }
-    let segs: Vec<&str> = url.split('/').collect();
+    let segs: Vec<&str> = rest.split('/').collect();
     let name = *segs.last()?;
+    if !name.ends_with(".gml") || !is_safe_component(name) {
+        return None;
+    }
     let mut parts = name.split('_');
     let (mesh, kind) = (parts.next()?, parts.next()?);
     if !KINDS.contains(&kind) || mesh.len() < 6 || !mesh.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+    // 先頭はホスト名なので、データセット名はその後ろから探す
     let udx = segs.iter().rposition(|s| *s == "udx")?;
-    let dataset = segs[..udx]
-        .iter()
-        .rev()
-        .find(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let dataset = segs.get(1..udx)?.iter().rev().find(|s| !s.is_empty())?;
+    if !is_safe_component(dataset) {
+        return None;
+    }
     // データセット名の 4 桁の数字（2020〜2099）を年度とみなす
     let year = dataset
         .split('_')
@@ -248,9 +264,17 @@ fn remote_file(url: &str) -> Option<RemoteFile> {
         url: url.to_string(),
         kind: kind.to_string(),
         mesh: mesh.to_string(),
-        dataset,
+        dataset: dataset.to_string(),
         year,
     })
+}
+
+impl RemoteFile {
+    /// 保存先 `<data_dir>/<dataset>/<kind>/<ファイル名>`。各要素は `remote_file` で確かめてあるので data_dir の外には出ない。
+    pub fn cache_path(&self, data_dir: &Path) -> PathBuf {
+        let name = self.url.rsplit('/').next().unwrap_or("x.gml");
+        data_dir.join(&self.dataset).join(&self.kind).join(name)
+    }
 }
 
 /// 配信 API にメッシュの GML を問い合わせる。
@@ -360,9 +384,9 @@ pub fn prepare(
             continue;
         }
         for f in remote {
-            let name = f.url.rsplit('/').next().unwrap_or("x.gml");
-            let dst = data_dir.join(&f.dataset).join(&f.kind).join(name);
+            let dst = f.cache_path(data_dir);
             if !dst.exists() {
+                let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 progress(&format!("ダウンロード: {}/{name}", f.dataset));
                 if let Err(e) = download(&f.url, &dst, progress) {
                     errors.push(format!("{e:#}"));
@@ -470,6 +494,64 @@ mod tests {
                 ("13102_chuo-ku_city_2023_citygml_1_op", "bldg", 2023),
             ]
         );
+    }
+
+    #[test]
+    fn remote_file_requires_https() {
+        let path = "assets.example.jp/a/13101_chiyoda-ku_city_2023_citygml_1_op/udx/bldg/53394601_bldg_6697_op.gml";
+        let f = remote_file(&format!("https://{path}")).unwrap();
+        assert_eq!(f.dataset, "13101_chiyoda-ku_city_2023_citygml_1_op");
+        assert_eq!(
+            (f.kind.as_str(), f.mesh.as_str(), f.year),
+            ("bldg", "53394601", 2023)
+        );
+        assert!(remote_file(&format!("http://{path}")).is_none());
+        assert!(remote_file(&format!("ftp://{path}")).is_none());
+        assert!(remote_file(path).is_none());
+    }
+
+    #[test]
+    fn remote_file_rejects_paths_that_escape_the_data_dir() {
+        let bad = [
+            // データセット名が `..` / `.`
+            "https://h/a/../udx/bldg/53394601_bldg_6697_op.gml",
+            "https://h/a/./udx/bldg/53394601_bldg_6697_op.gml",
+            // ホスト名の直後が udx（データセット名が無い）
+            "https://h/udx/bldg/53394601_bldg_6697_op.gml",
+            // バックスラッシュ・ドライブ名・パーセント符号化
+            "https://h/a/..\\..\\x/udx/bldg/53394601_bldg_6697_op.gml",
+            "https://h/C:/udx/bldg/53394601_bldg_6697_op.gml",
+            "https://h/%2e%2e/udx/bldg/53394601_bldg_6697_op.gml",
+            "https://h/a/ds/udx/bldg/53394601_bldg_%2e%2e.gml",
+            // クエリ付き・.gml で終わらない
+            "https://h/a/ds/udx/bldg/53394601_bldg_6697_op.gml?x=1.gml",
+            "https://h/a/ds/udx/bldg/53394601_bldg_6697_op.zip",
+        ];
+        for u in bad {
+            assert!(remote_file(u).is_none(), "{u}");
+        }
+        // 配信 API の応答に紛れていても拾わない
+        let body = format!(r#"{{"files":["{}"]}}"#, bad[0]);
+        assert!(parse_citygml_api(&body, "53394601").is_empty());
+    }
+
+    #[test]
+    fn cache_path_stays_inside_the_data_dir() {
+        let f = remote_file(
+            "https://h/a/13102_chuo-ku_city_2023_citygml_1_op/udx/tran/53394601_tran_6697_op.gml",
+        )
+        .unwrap();
+        let dir = Path::new("data/plateau");
+        let p = f.cache_path(dir);
+        assert_eq!(
+            p,
+            dir.join("13102_chuo-ku_city_2023_citygml_1_op")
+                .join("tran")
+                .join("53394601_tran_6697_op.gml")
+        );
+        assert!(p
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_))));
     }
 
     #[test]
