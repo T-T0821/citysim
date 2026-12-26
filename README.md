@@ -339,3 +339,8 @@ cargo run --release -- --gml testdata/ginza/53394601_bldg_6697_op.gml --gml test
 - [x] 車両: 道路網抽出、IDM、交差点の通行権、歩行者との相互作用
 - [ ] 信号機・横断歩道、車線数（多車線・右左折レーン）、駐車、バスの系統・実際の停留所位置
 - [ ] 階段・建物入口の扱い、歩道の植栽・街路樹（AuxiliaryTrafficArea の種別）の反映
+
+## ライセンス
+
+コードは MIT または Apache-2.0 のどちらか（[LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)）。
+同梱の PLATEAU データ（`testdata/ginza`）は上の出典のとおり PLATEAU のサイトポリシー、Web 版の日本語フォントは SIL OFL 1.1（`crates/viewer/web/fonts/OFL.txt`）に従います。
